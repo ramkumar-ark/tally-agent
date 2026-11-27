@@ -373,6 +373,10 @@ This file is the project's committed home for project-intrinsic agent knowledge:
   client took the same export without trouble. This is why the day book is a
   file channel and why `scripts/export-daybook.mjs` eschews the SDK.
   Live-verified: whole-FY 14,356 vouchers = 16.0 MB written in 126 s.
+- For a review from books, always produce the bundle with
+  `scripts/export-daybook.mjs`, never by exporting the day book by hand from
+  the Tally UI: a hand export runs ~29 KB per voucher and would need splitting
+  against the 64 MB reader limit (captain, 2026-09-23).
 - A Ledger-Vouchers call costs a near-fixed ~5.7 s whatever its row count,
   and `fetchLedgerRows` is sequential, so cost scales with *call count*
   (~600 active ledger-months ≈ 57 min). Optimise call count, never payload
@@ -1454,6 +1458,9 @@ When updating this file, preserve this bar for all agents and keep entries conci
   bookings can share the crossing date and only the later one carries the crossing. 194-C keeps plain
   `wholeYearOnCross` (its 1,00,000 aggregate really does make the whole year's bills liable), and the
   year-total tax (`totals.bySection`) is unchanged — only the *rows* moved.
+- The "50,000 per month" wording is s.194-IB, which covers non-tax-audit
+  assessees only; it is not the 194-I test and must not be applied to it
+  (captain, 2026-09-30).
 - **A not-deducted row on the crossing booking quotes the cumulative, and its clause-21(b) `gross` is
   the liable base, not `b.gross`** (the 194Q `liability / rate` precedent). Detail reads "…payable on the
   6,89,000.00 booked to this date, including the earlier bookings within the annual limit, but no duty
