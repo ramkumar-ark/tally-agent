@@ -1949,8 +1949,15 @@ When updating this file, preserve this bar for all agents and keep entries conci
 - The 2B list parser (`src/gst-adj-2b.ts`) maps five real reconciliation column layouts by **joined
   header text** (row 6+7 compound), takes the month from the **in-sheet A3 period** (filenames lie —
   jan=feb=mar copies are byte-identical), and treats a missing file or sheet as an empty list (no error).
-- Narration wording for kinds 3–7/R is pattern-extended pending live validation — the current
-  templates are placeholders derived from the DSV/RVS examples.
+- Narration wording for kinds 4–7/R is pattern-extended pending live validation — the current
+  templates are placeholders derived from the DSV/RVS examples. Kind 3 is NOT a placeholder: its
+  reverse-charge journal (Dr Input / Cr Output, `being reverse charge itc for the month <Mon> <FY>`)
+  is modelled on SJ Infra's hand-posted vouchers 2 and 8.
+- Run-level `excludeMonths` (YYYY-MM) / `excludeKinds` (1..8) are honoured by `analyzeGstAdj`: an
+  excluded month is skipped whole (no entries, tie-outs, findings or residual) and an excluded kind
+  emits no entry but keeps its tie-out row, marked `; excluded from this run`. Kind 1's amount is
+  `outwardTax + rcmTax` and its books comparison adds the RCM credit this run posts as kind 3
+  (`rcmBooked`), so the Output tie-out must never be compared on outward tax alone.
 - `vouchernumber` is **omitted from import envelopes** pending live import validation (Tally assigns
   on import); the envelope uses `vouchernumberseries: "Default"` instead.
 - RVS 3B + reference JSON are **format examples from other registrations** — expected not to tie to

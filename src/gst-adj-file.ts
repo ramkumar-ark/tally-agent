@@ -148,6 +148,21 @@ export async function writeGstAdjPaper(
     lines.push("");
   }
 
+  // Run-level exclusions the operator asked for this run
+  if (result.exclusions.months.length > 0 || result.exclusions.kinds.length > 0) {
+    lines.push("## Excluded from this run");
+    lines.push("");
+    if (result.exclusions.months.length > 0) {
+      lines.push(`- Months: ${result.exclusions.months.join(", ")} — no entries, no tie-out rows,\n` +
+        "  no findings and no residual are produced for these months.");
+    }
+    for (const k of result.exclusions.kinds) {
+      lines.push(`- Entry kind ${k} — no entry is generated; its tie-out rows stay in the table below\n` +
+        "  marked `excluded from this run`.");
+    }
+    lines.push("");
+  }
+
   // Residual section
   lines.push("## Residual");
   lines.push("");

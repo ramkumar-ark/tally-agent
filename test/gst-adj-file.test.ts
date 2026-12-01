@@ -201,6 +201,7 @@ describe("writeGstAdjPaper", () => {
     residual: [
       { head: "cgst", route: "toBeBooked", amount: 200, months: ["2025-05"] },
     ],
+    exclusions: { months: [], kinds: [] },
   };
 
   const contributions = new Map<string, VoucherRow[]>();
@@ -242,5 +243,24 @@ describe("writeGstAdjPaper", () => {
 
     expect(content).toContain("| Month | Kind | Head | Entry | ThreeB | Note |");
     expect(content).toContain("null");
+    expect(content).not.toContain("Excluded from this run");
+  });
+
+  it("records the months and kinds this run left out", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "gst-adj-"));
+    const path = await writeGstAdjPaper({
+      reportDir: tmpDir,
+      fy: "25-26",
+      threeB,
+      result: { ...result, exclusions: { months: ["2025-04"], kinds: [4] } },
+      config: cfg,
+      contributions,
+    });
+
+    const content = readFileSync(path, "utf8");
+    expect(content).toContain("## Excluded from this run");
+    expect(content).toContain("2025-04");
+    expect(content).toContain("kind 4");
+    expect(content).toContain("excluded from this run");
   });
 });

@@ -332,8 +332,10 @@ export function registerTools(
       "(threeBPath) — its contents are read inside the gateway; never paste workbook rows into chat. " +
       "Optionally pass the folder of monthly ITC-2B reconciliation workbooks (itc2bPath) as a path-only " +
       "channel, the GST adjustment config file (gstAdjConfigPath), and/or a day-book JSON export (dayBookPath) " +
-      "to run the books from the operator's file instead of live Tally. Parties appear as pseudonyms; " +
-      "drill in with tb_ledger_activity using the finding id.",
+      "to run the books from the operator's file instead of live Tally. excludeMonths (YYYY-MM list) and " +
+      "excludeKinds (entry kinds 1..8) drop those months or entry kinds from the generated entries for this " +
+      "run only; an excluded month produces no entries, tie-out, findings or residual. Parties appear as " +
+      "pseudonyms; drill in with tb_ledger_activity using the finding id.",
     {
       threeBPath: z.string().describe("Path to the Three-B workbook; read inside the gateway"),
       itc2bPath: z.string().optional()
@@ -344,6 +346,10 @@ export function registerTools(
         .describe(
           "Optional PATH to a day-book JSON export; the books are read from that file instead of live Tally",
         ),
+      excludeMonths: z.array(z.string()).optional()
+        .describe('Optional months to leave out entirely, each "YYYY-MM" (e.g. ["2025-04"])'),
+      excludeKinds: z.array(z.number().int()).optional()
+        .describe("Optional entry kinds to leave out, integers 1..8"),
       company: z.string().optional(),
       fromDate: z.string().describe("Period start, YYYYMMDD"),
       toDate: z.string().describe("Period end, YYYYMMDD"),
@@ -363,6 +369,8 @@ export function registerTools(
         threeBPath: args.threeBPath,
         itc2bPath: args.itc2bPath,
         gstAdjConfigPath: args.gstAdjConfigPath,
+        excludeMonths: args.excludeMonths,
+        excludeKinds: args.excludeKinds,
         dayBook,
         fromDate: args.fromDate,
         toDate: args.toDate,
@@ -374,6 +382,8 @@ export function registerTools(
           threeBPath: args.threeBPath,
           itc2bPath: args.itc2bPath,
           gstAdjConfigPath: args.gstAdjConfigPath,
+          ...(args.excludeMonths?.length ? { excludeMonths: args.excludeMonths } : {}),
+          ...(args.excludeKinds?.length ? { excludeKinds: args.excludeKinds } : {}),
           ...(args.dayBookPath ? { dayBookPath: args.dayBookPath } : {}),
         },
         result.findings.length,

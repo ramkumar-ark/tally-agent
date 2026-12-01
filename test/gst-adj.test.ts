@@ -171,36 +171,73 @@ const mayMv = new Map<string, number>();
     expect(cgstReviews.length).toBeGreaterThanOrEqual(1);
   });
 
-  describe("kind 3 — RCM attribution", () => {
-    it("produces tieout + review finding when RCM ITC exceeds RCM liability", () => {
+  describe("kind 3 — reverse-charge journal", () => {
+    it("books Dr Input / Cr Output for the RCM ITC, modelled on the hand-posted voucher", () => {
+      const threeB = makeAdjThreeB({
+        itcRcm: { "2025-05": { ...emptyHead, cgst: 200 } },
+        rcmTax: { "2025-05": { ...emptyHead, cgst: 200 } },
+      });
+      const movements = new Map<string, Map<string, number>>();
+      const result = analyzeGstAdj({ threeB, movements, config: cfg, knownLedgers: new Set() });
+
+      const kind3 = result.entries.find((e) => e.kind === 3);
+      expect(kind3).toBeDefined();
+      expect(kind3!.month).toBe("2025-05");
+      expect(kind3!.date).toBe("20250531");
+      expect(kind3!.narration).toBe("being reverse charge itc for the month May 2025");
+      expect(kind3!.legs).toEqual([{ dr: "Input CGST A/c", cr: "Output CGST A/c", amount: 200 }]);
+
+      const tieout = result.tieout.filter((t) => t.kind === 3);
+      expect(tieout).toHaveLength(1);
+      expect(tieout[0]).toEqual({
+        month: "2025-05", kind: 3, head: "cgst", entry: 200, threeB: 200,
+        note: "reverse charge ITC booked: Dr Input / Cr Output, matched by the RCM portion of the kind 2 claim",
+      });
+      expect(result.findings.filter((f) => f.id === "gadj_3b_ledger_mismatch")).toHaveLength(0);
+    });
+
+    it("books one leg per head that carries RCM ITC", () => {
+      const threeB = makeAdjThreeB({
+        itcRcm: { "2025-05": { ...emptyHead, igst: 7979.4, cgst: 1620, sgst: 1620 } },
+        rcmTax: { "2025-05": { ...emptyHead, igst: 7979.4, cgst: 1620, sgst: 1620 } },
+      });
+      const result = analyzeGstAdj({
+        threeB, movements: new Map(), config: cfg, knownLedgers: new Set(),
+      });
+
+      const kind3 = result.entries.filter((e) => e.kind === 3);
+      expect(kind3).toHaveLength(1);
+      expect(kind3[0].legs).toEqual([
+        { dr: "Input IGST A/c", cr: "Output IGST A/c", amount: 7979.4 },
+        { dr: "Input CGST A/c", cr: "Output CGST A/c", amount: 1620 },
+        { dr: "Input SGST A/c", cr: "Output SGST A/c", amount: 1620 },
+      ]);
+      expect(result.tieout.filter((t) => t.kind === 3)).toHaveLength(3);
+    });
+
+    it("books nothing when there is no RCM ITC in the 3B", () => {
+      const result = analyzeGstAdj({
+        threeB: makeAdjThreeB({}), movements: new Map(), config: cfg, knownLedgers: new Set(),
+      });
+      expect(result.entries.find((e) => e.kind === 3)).toBeUndefined();
+      expect(result.tieout.filter((t) => t.kind === 3)).toHaveLength(0);
+    });
+
+    it("reports review finding when RCM ITC exceeds the RCM liability", () => {
       const threeB = makeAdjThreeB({
         itcRcm: { "2025-05": { ...emptyHead, cgst: 200 } },
         rcmTax: { "2025-05": { ...emptyHead, cgst: 100 } },
       });
-      const movements = new Map<string, Map<string, number>>();
-      const result = analyzeGstAdj({ threeB, movements, config: cfg, knownLedgers: new Set() });
-
-      const tieout = result.tieout.filter((t) => t.kind === 3);
-      expect(tieout).toHaveLength(1);
-      expect(tieout[0]).toEqual({ month: "2025-05", kind: 3, head: "cgst", entry: 0, threeB: 200, note: "included in the 4C claim (kind 2)" });
-
-      const findings = result.findings.filter((f) => f.id === "gadj_3b_ledger_mismatch");
-      expect(findings).toHaveLength(1);
-      expect(findings[0].severity).toBe("review");
-      expect(findings[0].detail).toBe("RCM ITC without matching RCM liability for cgst");
-    });
-
-    it("produces tieout only when RCM ITC equals RCM liability", () => {
-      const threeB = makeAdjThreeB({
-        itcRcm: { "2025-05": { ...emptyHead, cgst: 100 } },
-        rcmTax: { "2025-05": { ...emptyHead, cgst: 100 } },
+      const result = analyzeGstAdj({
+        threeB, movements: new Map(), config: cfg, knownLedgers: new Set(),
       });
-      const movements = new Map<string, Map<string, number>>();
-      const result = analyzeGstAdj({ threeB, movements, config: cfg, knownLedgers: new Set() });
 
-      const tieout = result.tieout.filter((t) => t.kind === 3);
-      expect(tieout).toHaveLength(1);
-      expect(result.findings.filter((f) => f.id === "gadj_3b_ledger_mismatch")).toHaveLength(0);
+      expect(result.entries.find((e) => e.kind === 3)).toBeDefined();
+      const findings = result.findings.filter(
+        (f) => f.id === "gadj_3b_ledger_mismatch" && f.severity === "review",
+      );
+      expect(findings).toHaveLength(1);
+      expect(findings[0].detail).toBe("RCM ITC without matching RCM liability for cgst");
     });
   });
 
@@ -224,6 +261,210 @@ const mayMv = new Map<string, number>();
       const tieout = result.tieout.filter((t) => t.kind === 4);
       expect(tieout).toHaveLength(1);
       expect(tieout[0]).toEqual({ month: "2025-05", kind: 4, head: "cgst", entry: 0, threeB: 50, note: "reversal already inside 4C (kind 2); ledger reclassification only" });
+    });
+  });
+
+  describe("kind 1 — output tax carries the RCM liability", () => {
+    it("moves outward tax plus RCM tax payable to the payable ledger", () => {
+      const threeB = makeAdjThreeB({
+        outwardTax: { "2025-05": { ...emptyHead, cgst: 400, sgst: 400 } },
+        rcmTax: { "2025-05": { ...emptyHead, cgst: 1620, sgst: 1620 } },
+        itcRcm: { "2025-05": { ...emptyHead, cgst: 1620, sgst: 1620 } },
+      });
+      // Books hold the sales output only; the RCM credit arrives with kind 3.
+      const movements = new Map<string, Map<string, number>>();
+      const mayMv = new Map<string, number>();
+      mayMv.set("Output CGST A/c", -400);
+      mayMv.set("Output SGST A/c", -400);
+      movements.set("2025-05", mayMv);
+
+      const result = analyzeGstAdj({ threeB, movements, config: cfg, knownLedgers: new Set() });
+
+      const kind1 = result.entries.find((e) => e.kind === 1);
+      expect(kind1).toBeDefined();
+      expect(kind1!.legs).toEqual([
+        { dr: "Output CGST A/c", cr: "CGST Payable A/c", amount: 400 + 1620 },
+        { dr: "Output SGST A/c", cr: "SGST Payable A/c", amount: 400 + 1620 },
+      ]);
+      expect(result.entries.find((e) => e.kind === 3)).toBeDefined();
+      // The kind-3 RCM credit is what ties the books back to the RCM-inclusive
+      // figure, so the 1,620 difference never becomes a mismatch finding.
+      expect(result.findings.filter((f) => f.id === "gadj_3b_ledger_mismatch")).toHaveLength(0);
+    });
+
+    it("still warns when the books output does not reach the RCM-inclusive figure", () => {
+      const threeB = makeAdjThreeB({
+        outwardTax: { "2025-05": { ...emptyHead, cgst: 400 } },
+        rcmTax: { "2025-05": { ...emptyHead, cgst: 1620 } },
+        itcRcm: { "2025-05": { ...emptyHead, cgst: 1620 } },
+      });
+      const movements = new Map<string, Map<string, number>>();
+      const mayMv = new Map<string, number>();
+      mayMv.set("Output CGST A/c", -100);
+      movements.set("2025-05", mayMv);
+
+      const result = analyzeGstAdj({ threeB, movements, config: cfg, knownLedgers: new Set() });
+
+      const mismatch = result.findings.filter(
+        (f) => f.id === "gadj_3b_ledger_mismatch" && f.severity === "warning",
+      );
+      expect(mismatch).toHaveLength(1);
+      expect(mismatch[0].detail).toBe("Output CGST A/c: books 1720 vs 3B 2020");
+    });
+  });
+
+  describe("RCM matched against the kind 2 claim", () => {
+    it("adds the booked RCM to the residual so the claim stops exceeding the books", () => {
+      const threeB = makeAdjThreeB({
+        itcRcm: { "2025-05": { ...emptyHead, cgst: 200 } },
+        rcmTax: { "2025-05": { ...emptyHead, cgst: 200 } },
+        netItc: { "2025-05": { ...emptyHead, cgst: 300 } },
+      });
+      const movements = new Map<string, Map<string, number>>();
+      const mayMv = new Map<string, number>();
+      mayMv.set("Input CGST A/c", 100);
+      movements.set("2025-05", mayMv);
+      const listDiffs = { "2025-05": { newly: [], dropped: [] } };
+
+      const result = analyzeGstAdj({ threeB, movements, config: cfg, listDiffs });
+
+      expect(result.entries.find((e) => e.kind === 8)).toBeUndefined();
+      expect(result.findings.filter((f) => f.id === "gadj_claim_exceeds_books")).toHaveLength(0);
+      expect(result.residual).toHaveLength(0);
+
+      // books + kind 3 (RCM debit) + kind 2 (claim credit) net to zero on Input
+      const adjusted = applyLegs(movements, result.entries.filter((e) => e.kind <= 3));
+      expect(adjusted.get("2025-05")!.get("Input CGST A/c")).toBe(0);
+    });
+
+    it("still reports a shortfall the RCM does not explain", () => {
+      const threeB = makeAdjThreeB({
+        itcRcm: { "2025-05": { ...emptyHead, cgst: 200 } },
+        rcmTax: { "2025-05": { ...emptyHead, cgst: 200 } },
+        netItc: { "2025-05": { ...emptyHead, cgst: 500 } },
+      });
+      const movements = new Map<string, Map<string, number>>();
+      const mayMv = new Map<string, number>();
+      mayMv.set("Input CGST A/c", 100);
+      movements.set("2025-05", mayMv);
+      const listDiffs = { "2025-05": { newly: [], dropped: [] } };
+
+      const result = analyzeGstAdj({ threeB, movements, config: cfg, listDiffs });
+
+      const over = result.findings.find((f) => f.id === "gadj_claim_exceeds_books");
+      expect(over).toBeDefined();
+      expect(over!.detail).toContain(displayDate("20250531"));
+    });
+
+    it("does not count the RCM when kind 3 itself is excluded", () => {
+      const threeB = makeAdjThreeB({
+        itcRcm: { "2025-05": { ...emptyHead, cgst: 200 } },
+        rcmTax: { "2025-05": { ...emptyHead, cgst: 200 } },
+        netItc: { "2025-05": { ...emptyHead, cgst: 300 } },
+      });
+      const movements = new Map<string, Map<string, number>>();
+      const mayMv = new Map<string, number>();
+      mayMv.set("Input CGST A/c", 100);
+      movements.set("2025-05", mayMv);
+      const listDiffs = { "2025-05": { newly: [], dropped: [] } };
+
+      const result = analyzeGstAdj({
+        threeB, movements, config: cfg, listDiffs, excludeKinds: [3],
+      });
+
+      expect(result.entries.find((e) => e.kind === 3)).toBeUndefined();
+      // 100 books - 300 claimed = -200: without the booked RCM the claim exceeds
+      const over = result.findings.find((f) => f.id === "gadj_claim_exceeds_books");
+      expect(over).toBeDefined();
+    });
+  });
+
+  describe("run-level exclusions", () => {
+    const exclThreeB = () => makeAdjThreeB({
+      months: ["2025-04", "2025-05"],
+      outwardTax: {
+        "2025-04": { ...emptyHead, cgst: 400 },
+        "2025-05": { ...emptyHead, cgst: 400 },
+      },
+      itcReversed: {
+        "2025-04": { ...emptyHead, cgst: 50 },
+        "2025-05": { ...emptyHead, cgst: 50 },
+      },
+      netItc: {
+        "2025-04": { ...emptyHead, cgst: 100 },
+        "2025-05": { ...emptyHead, cgst: 100 },
+      },
+    });
+
+    it("emits no entries and reports no findings for an excluded month", () => {
+      const movements = new Map<string, Map<string, number>>();
+      const aprMv = new Map<string, number>();
+      aprMv.set("Output CGST A/c", -400);
+      aprMv.set("Input CGST A/c", 50);
+      movements.set("2025-04", aprMv);
+      const mayMv = new Map<string, number>();
+      mayMv.set("Output CGST A/c", -400);
+      mayMv.set("Input CGST A/c", 50);
+      movements.set("2025-05", mayMv);
+
+      const result = analyzeGstAdj({
+        threeB: exclThreeB(), movements, config: cfg,
+        listDiffs: {
+          "2025-04": { newly: [], dropped: [] },
+          "2025-05": { newly: [], dropped: [] },
+        },
+        excludeMonths: ["2025-04"],
+      });
+
+      expect(result.entries.filter((e) => e.month === "2025-04")).toHaveLength(0);
+      expect(result.entries.filter((e) => e.month === "2025-05").length).toBeGreaterThan(0);
+      expect(result.tieout.filter((t) => t.month === "2025-04")).toHaveLength(0);
+      expect(result.findings.some((f) => f.detail.includes("30-Apr-2025"))).toBe(false);
+      expect(result.findings.some((f) => f.detail.includes("31-May-2025"))).toBe(true);
+      expect(result.exclusions.months).toEqual(["2025-04"]);
+      expect(result.exclusions.kinds).toEqual([]);
+    });
+
+    it("emits no entry of an excluded kind but keeps the tie-out marked", () => {
+      const result = analyzeGstAdj({
+        threeB: exclThreeB(), movements: new Map(), config: cfg,
+        excludeKinds: [4],
+      });
+
+      expect(result.entries.find((e) => e.kind === 4)).toBeUndefined();
+      expect(result.entries.find((e) => e.kind === 1)).toBeDefined();
+      const tie = result.tieout.filter((t) => t.kind === 4);
+      expect(tie).toHaveLength(2);
+      expect(tie[0].note).toBe(
+        "reversal already inside 4C (kind 2); ledger reclassification only; excluded from this run",
+      );
+      expect(result.exclusions.kinds).toEqual([4]);
+    });
+
+    it("keeps the reversal entry when no exclusion is asked for", () => {
+      const result = analyzeGstAdj({
+        threeB: exclThreeB(), movements: new Map(), config: cfg,
+      });
+      expect(result.entries.filter((e) => e.kind === 4)).toHaveLength(2);
+      expect(result.exclusions).toEqual({ months: [], kinds: [] });
+    });
+
+    it("refuses a month that is not YYYY-MM", () => {
+      expect(() => analyzeGstAdj({
+        threeB: exclThreeB(), movements: new Map(), config: cfg,
+        excludeMonths: ["April"],
+      })).toThrow(/YYYY-MM/);
+    });
+
+    it("refuses a kind outside the eight entry kinds", () => {
+      expect(() => analyzeGstAdj({
+        threeB: exclThreeB(), movements: new Map(), config: cfg,
+        excludeKinds: [9],
+      })).toThrow(/1\.\.8/);
+      expect(() => analyzeGstAdj({
+        threeB: exclThreeB(), movements: new Map(), config: cfg,
+        excludeKinds: [1.5],
+      })).toThrow(/1\.\.8/);
     });
   });
 

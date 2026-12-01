@@ -14,11 +14,14 @@ export interface GadjEntry {
 }
 export interface GadjFinding { id: string; severity: "critical" | "warning" | "review"; detail: string; }
 export interface GstAdjResidual { head: string; route: string; amount: number; months: string[]; }
+/** Run-level exclusions: months and entry kinds left out of the generated entries. */
+export interface GstAdjExclusions { months: string[]; kinds: number[]; }
 export interface GstAdjResult {
   entries: GadjEntry[];
   findings: GadjFinding[];
   tieout: Array<{ month: string; kind: number; head: string; entry: number; threeB: number | null; note?: string }>;
   residual: GstAdjResidual[];
+  exclusions: GstAdjExclusions;
 }
 
 export function booksMovements(
@@ -68,6 +71,29 @@ export function roleResolver(config: GstAdjConfig): (ledger: string) => Role | u
 
 const TOLERANCE = 1;
 const HEAD_ORDER = ["igst", "cgst", "sgst", "cess"] as const;
+const KIND_MIN = 1;
+const KIND_MAX = 8;
+/** Two-decimal money rounding: `outwardTax + rcmTax` otherwise lands on float tails. */
+const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/** Validate + dedupe the run-level exclusions. Throws on a bad month or kind. */
+export function normalizeExclusions(months: string[] | undefined, kinds: number[] | undefined): GstAdjExclusions {
+  const outMonths: string[] = [];
+  for (const m of months ?? []) {
+    if (typeof m !== "string" || !/^\d{4}-\d{2}$/.test(m)) {
+      throw new Error(`gst-adj excludeMonths: ${JSON.stringify(m)} must be YYYY-MM`);
+    }
+    if (!outMonths.includes(m)) outMonths.push(m);
+  }
+  const outKinds: number[] = [];
+  for (const k of kinds ?? []) {
+    if (!Number.isInteger(k) || k < KIND_MIN || k > KIND_MAX) {
+      throw new Error(`gst-adj excludeKinds: ${JSON.stringify(k)} must be an integer 1..8 (an entry kind)`);
+    }
+    if (!outKinds.includes(k)) outKinds.push(k);
+  }
+  return { months: outMonths, kinds: outKinds };
+}
 
 function* monthIterator(months: string[]) {
   for (const m of months) {
@@ -101,15 +127,48 @@ export function analyzeGstAdj(input: {
   threeB: ThreeBSummary; movements: MonthMovements; config: GstAdjConfig;
   listDiffs?: Record<string, { newly: Itc2bEntry[]; dropped: Itc2bEntry[] }>;
   knownLedgers?: Set<string>;
+  /** Months left out of the run entirely: no entries, tie-outs, findings or residual. */
+  excludeMonths?: string[];
+  /** Entry kinds (1..8) left out of the generated entries; the analysis still runs. */
+  excludeKinds?: number[];
 }): GstAdjResult {
   const { threeB, movements, config } = input;
   const knownLedgers = input.knownLedgers ?? new Set<string>();
-  const result: GstAdjResult = { entries: [], findings: [], tieout: [], residual: [] };
+  const exclusions = normalizeExclusions(input.excludeMonths, input.excludeKinds);
+  const excludedMonths = new Set(exclusions.months);
+  const excludedKinds = new Set(exclusions.kinds);
+  const kindExcluded = (kind: number) => excludedKinds.has(kind);
+  const result: GstAdjResult = { entries: [], findings: [], tieout: [], residual: [], exclusions };
+  const emit = (kind: number, month: string, date: string, narration: string,
+    legs: Array<{ dr: string; cr: string; amount: number }>,
+  ) => {
+    if (kindExcluded(kind)) return;
+    pushEntry(result.entries, kind, month, date, narration, legs);
+  };
+  const noteExcluded = (kind: number, note: string) =>
+    kindExcluded(kind) ? `${note}; excluded from this run` : note;
 
   for (const { month, date, monthName, yearStr } of monthIterator(threeB.months)) {
+    if (excludedMonths.has(month)) continue;
+
+    // The reverse-charge ITC this run books as a kind-3 voucher: the debit that
+    // matches the RCM portion of the kind 2 claim, and the credit that lands on
+    // Output before kind 1 moves the RCM liability to Payable.
+    const rcmBooked = new Map<string, number>();
+    if (!kindExcluded(3)) {
+      for (const h of HEAD_ORDER) {
+        const rcmAmount = threeB.itcRcm[month]?.[h] ?? 0;
+        if (rcmAmount > TOLERANCE && config.heads[h]?.input && config.heads[h]?.output) {
+          rcmBooked.set(h, rcmAmount);
+        }
+      }
+    }
+
     const kind1Legs: Array<{ dr: string; cr: string; amount: number }> = [];
     for (const h of HEAD_ORDER) {
-      const amount = threeB.outwardTax[month]?.[h] ?? 0;
+      // The output entry carries the 4B liability plus the reverse-charge
+      // liability the books will owe once the kind-3 journal posts.
+      const amount = round2((threeB.outwardTax[month]?.[h] ?? 0) + (threeB.rcmTax[month]?.[h] ?? 0));
       if (amount > TOLERANCE) {
         const outputLedger = config.heads[h]?.output;
         const payableLedger = config.heads[h]?.payable;
@@ -117,23 +176,24 @@ export function analyzeGstAdj(input: {
           kind1Legs.push({ dr: outputLedger, cr: payableLedger, amount });
           const mv = movements.get(month);
           const booksOut = mv ? -(mv.get(outputLedger) ?? 0) : 0;
-          if (Math.abs(booksOut - amount) > TOLERANCE) {
+          const projected = booksOut + (rcmBooked.get(h) ?? 0);
+          if (Math.abs(projected - amount) > TOLERANCE) {
             result.findings.push({
               id: "gadj_3b_ledger_mismatch", severity: "warning",
-              detail: `${outputLedger}: books ${booksOut} vs 3B ${amount}`,
+              detail: `${outputLedger}: books ${projected} vs 3B ${amount}`,
             });
           }
-          if (booksOut < -TOLERANCE) {
+          if (projected < -TOLERANCE) {
             result.findings.push({
               id: "gadj_3b_ledger_mismatch", severity: "review",
-              detail: `${outputLedger}: books ${booksOut}`,
+              detail: `${outputLedger}: books ${projected}`,
             });
           }
         }
       }
     }
     if (kind1Legs.length > 0) {
-      pushEntry(result.entries, 1, month, date, `being output gst for the month ${monthName} ${yearStr}`, kind1Legs);
+      emit(1, month, date, `being output gst for the month ${monthName} ${yearStr}`, kind1Legs);
     }
 
     const kind2Legs: Array<{ dr: string; cr: string; amount: number }> = [];
@@ -148,15 +208,28 @@ export function analyzeGstAdj(input: {
       }
     }
     if (kind2Legs.length > 0) {
-      pushEntry(result.entries, 2, month, date, `being input gst for the month ${monthName} ${yearStr}`, kind2Legs);
+      emit(2, month, date, `being input gst for the month ${monthName} ${yearStr}`, kind2Legs);
     }
 
-    // Kind 3: RCM attribution (no voucher, tieout only)
+    // Kind 3: the reverse-charge journal — Dr Input / Cr Output for the 4A(3)
+    // ITC, leg layout modelled on the hand-posted "being reverse charge itc"
+    // vouchers. The amount is what kind 2 claims under 4C, so the two tie out.
+    if (rcmBooked.size > 0) {
+      const kind3Legs: Array<{ dr: string; cr: string; amount: number }> = [];
+      for (const h of HEAD_ORDER) {
+        const rcmAmount = rcmBooked.get(h);
+        if (rcmAmount === undefined) continue;
+        kind3Legs.push({ dr: config.heads[h]!.input, cr: config.heads[h]!.output, amount: round2(rcmAmount) });
+      }
+      emit(3, month, date, `being reverse charge itc for the month ${monthName} ${yearStr}`, kind3Legs);
+    }
     for (const h of HEAD_ORDER) {
       const rcmAmount = threeB.itcRcm[month]?.[h] ?? 0;
       if (rcmAmount > TOLERANCE) {
-        const kind2Amount = threeB.netItc[month]?.[h] ?? 0;
-        result.tieout.push({ month, kind: 3, head: h, entry: kind2Amount, threeB: rcmAmount, note: "included in the 4C claim (kind 2)" });
+        result.tieout.push({
+          month, kind: 3, head: h, entry: rcmAmount, threeB: rcmAmount,
+          note: noteExcluded(3, "reverse charge ITC booked: Dr Input / Cr Output, matched by the RCM portion of the kind 2 claim"),
+        });
         if (rcmAmount > (threeB.rcmTax[month]?.[h] ?? 0) + TOLERANCE) {
           result.findings.push({
             id: "gadj_3b_ledger_mismatch", severity: "review",
@@ -173,12 +246,12 @@ export function analyzeGstAdj(input: {
         const toBeReversed = config.heads[h]?.toBeReversed;
         const inputLedger = config.heads[h]?.input;
         if (toBeReversed && inputLedger) {
-          pushEntry(result.entries, 4, month, date, `being itc reversal 4(b)(1) for the month ${monthName} ${yearStr}`, [
+          emit(4, month, date, `being itc reversal 4(b)(1) for the month ${monthName} ${yearStr}`, [
             { dr: toBeReversed, cr: inputLedger, amount: reversedAmount },
           ]);
         }
         const kind2Amount = threeB.netItc[month]?.[h] ?? 0;
-        result.tieout.push({ month, kind: 4, head: h, entry: kind2Amount, threeB: reversedAmount, note: "reversal already inside 4C (kind 2); ledger reclassification only" });
+        result.tieout.push({ month, kind: 4, head: h, entry: kind2Amount, threeB: reversedAmount, note: noteExcluded(4, "reversal already inside 4C (kind 2); ledger reclassification only") });
       }
     }
 
@@ -207,7 +280,7 @@ export function analyzeGstAdj(input: {
       const tdsLedger = config.heads[h]!.tds;
       const payable = config.heads[h]?.payable;
       if (payable) {
-        pushEntry(result.entries, 7, month, date, `being tds credit for the month ${monthName} ${yearStr}`, [
+        emit(7, month, date, `being tds credit for the month ${monthName} ${yearStr}`, [
           { dr: tdsLedger, cr: payable, amount: configFigure },
         ]);
       }
@@ -251,38 +324,42 @@ export function analyzeGstAdj(input: {
 
         const claimed = threeB.netItc[month]?.[h] ?? 0;
         const reversed = threeB.itcReversed[month]?.[h] ?? 0;
-        const residual = booksCredit - claimed - reversed - newlySum + droppedSum;
+        // The kind-3 debit sits in Input alongside the books movement, so the
+        // RCM portion of the claim is covered rather than an excess.
+        const residual = round2(booksCredit + (rcmBooked.get(h) ?? 0) - claimed - reversed - newlySum + droppedSum);
 
         if (newlySum > TOLERANCE) {
           if (unclaimedLedger) {
-            pushEntry(result.entries, 5, month, date, `being input gst for the month ${monthName} ${yearStr}`, [
+            emit(5, month, date, `being input gst for the month ${monthName} ${yearStr}`, [
               { dr: unclaimedLedger, cr: inputLedger, amount: newlySum },
             ]);
           }
-          result.tieout.push({ month, kind: 5, head: h, entry: newlySum, threeB: null, note: "newly listed in 2B" });
+          result.tieout.push({ month, kind: 5, head: h, entry: newlySum, threeB: null, note: noteExcluded(5, "newly listed in 2B") });
         }
 
         if (droppedSum > TOLERANCE) {
           if (inputLedger && unclaimedLedger) {
-            pushEntry(result.entries, 6, month, date, `being input gst for the month ${monthName} ${yearStr}`, [
+            emit(6, month, date, `being input gst for the month ${monthName} ${yearStr}`, [
               { dr: inputLedger, cr: unclaimedLedger, amount: droppedSum },
             ]);
           }
-          result.tieout.push({ month, kind: 6, head: h, entry: droppedSum, threeB: null, note: "reflected+claimed" });
+          result.tieout.push({ month, kind: 6, head: h, entry: droppedSum, threeB: null, note: noteExcluded(6, "reflected+claimed") });
         }
 
         if (residual > 1) {
           const routeName = config.residualMarks[month]?.[h] === "reversed" ? "toBeReversed" : "toBeBooked";
           const routeLedger = routeName === "toBeReversed" ? toBeReversed : toBeBooked;
           if (routeLedger && inputLedger) {
-            pushEntry(result.entries, 8, month, date, `being input gst for the month ${monthName} ${yearStr}`, [
+            emit(8, month, date, `being input gst for the month ${monthName} ${yearStr}`, [
               { dr: routeLedger, cr: inputLedger, amount: residual },
             ]);
           }
-          result.tieout.push({ month, kind: 8, head: h, entry: residual, threeB: null, note: `residual routed to ${routeName}` });
-          const existing = result.residual.find((r) => r.head === h && r.route === routeName);
-          if (existing) { existing.amount += residual; existing.months.push(month); }
-          else { result.residual.push({ head: h, route: routeName, amount: residual, months: [month] }); }
+          result.tieout.push({ month, kind: 8, head: h, entry: residual, threeB: null, note: noteExcluded(8, `residual routed to ${routeName}`) });
+          if (!kindExcluded(8)) {
+            const existing = result.residual.find((r) => r.head === h && r.route === routeName);
+            if (existing) { existing.amount += residual; existing.months.push(month); }
+            else { result.residual.push({ head: h, route: routeName, amount: residual, months: [month] }); }
+          }
         } else if (residual < -1) {
           result.findings.push({
             id: "gadj_claim_exceeds_books", severity: "warning",

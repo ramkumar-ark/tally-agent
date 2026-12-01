@@ -86,7 +86,7 @@ import {
 import { EMPTY_DEP3CD_OPERATOR, parseDep3cdTemplate } from "./dep3cd-file.js";
 import { ADDITIONAL_DEPRECIATION_TEXT, DEFAULT_BLOCK_LISTS, DEPN_TEXT } from "./dep3cd-law.js";
 import { parseNotdsTemplate, EMPTY_NOTDS_OPERATOR, type NotdsOperatorFile } from "./notds-file.js";
-import { analyzeGstAdj, booksMovements, roleResolver, type GadjFinding, type GstAdjResidual } from "./gst-adj.js";
+import { analyzeGstAdj, booksMovements, normalizeExclusions, roleResolver, type GadjFinding, type GstAdjExclusions, type GstAdjResidual } from "./gst-adj.js";
 import { parseItc2bFolder, monthDiff, type Itc2bEntry } from "./gst-adj-2b.js";
 import { parseThreeB } from "./gst-adj-3b.js";
 import { loadGstAdjConfig } from "./gst-adj-config.js";
@@ -809,6 +809,7 @@ export interface GstAdjSessionResult {
   fy: string; months: string[];
   summary: { month: string; kind: number; heads: { head: string; amount: number }[] }[];
   findings: GadjFinding[]; residual: GstAdjResidual[];
+  exclusions: GstAdjExclusions;
   paperPath: string; importPath: string;
 }
 export type GstAdjSummaryRow = { month: string; kind: number; heads: { head: string; amount: number }[] };
@@ -1077,6 +1078,7 @@ export interface Session {
     company?: string; threeBPath: string; itc2bPath?: string;
     gstAdjConfigPath?: string; dayBook?: DayBookInput;
     fromDate?: string; toDate?: string;
+    excludeMonths?: string[]; excludeKinds?: number[];
   }): Promise<GstAdjSessionResult>;
   /**
    * Rewrite the `Break-up of GST expenditure` sheet of a Winman 3CD workbook
@@ -4158,8 +4160,11 @@ export function createSession(
     company?: string; threeBPath: string; itc2bPath?: string;
     gstAdjConfigPath?: string; dayBook?: DayBookInput;
     fromDate?: string; toDate?: string;
+    excludeMonths?: string[]; excludeKinds?: number[];
   }): Promise<GstAdjSessionResult> {
     const { threeBPath, itc2bPath, gstAdjConfigPath, dayBook } = opts;
+    // Validated before any file write, so a bad month/kind never half-runs.
+    const exclusions = normalizeExclusions(opts.excludeMonths, opts.excludeKinds);
 
     const threeB = parseThreeB(await readFile(threeBPath));
     const fy = threeB.months[0]?.slice(0, 4) ?? "";
@@ -4203,7 +4208,7 @@ export function createSession(
     }
     if (registrationMismatch) {
       return {
-        fy, months: threeB.months, summary: [], findings, residual: [],
+        fy, months: threeB.months, summary: [], findings, residual: [], exclusions,
         paperPath: "", importPath: "",
       };
     }
@@ -4235,7 +4240,7 @@ export function createSession(
     for (const v of vouchers) {
       const n = v.narration ?? "";
       const isAdjNarration = /^being (input|output|itc|tds|gst)/i.test(n);
-      const isToolNarration = /^being (input gst|output gst|itc reversal|tds credit)/i.test(n);
+      const isToolNarration = /^being (input gst|output gst|itc reversal|tds credit|reverse charge)/i.test(n);
       const isGstAdjType = v.voucherType === "GST Adj. Voucher";
       if ((isGstAdjType && isAdjNarration) || (v.voucherType === config.voucherType && isToolNarration)) {
         alreadyPosted.push(v);
@@ -4254,6 +4259,7 @@ export function createSession(
     }
     const result = analyzeGstAdj({
       threeB, movements, config, listDiffs, knownLedgers,
+      excludeMonths: exclusions.months, excludeKinds: exclusions.kinds,
     });
 
     // Contributions: Input-ledger vouchers of residual months
@@ -4288,7 +4294,7 @@ export function createSession(
 
     lastGstAdj = { threeB, result, config, envelope };
 
-    return { fy, months: threeB.months, summary: buildSummary(result.entries, config), findings, residual: result.residual, paperPath, importPath };
+    return { fy, months: threeB.months, summary: buildSummary(result.entries, config), findings, residual: result.residual, exclusions, paperPath, importPath };
   }
 
   async function gst44Review(opts: {
