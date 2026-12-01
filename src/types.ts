@@ -338,7 +338,8 @@ export type FaCheckId =
   | "fa_vehicle_incidental_expensed"
   | "fa_vehicle_incidental_missing"
   | "fa_vehicle_vendor_unsettled"
-  | "fa_disposal_unmatched";
+  | "fa_disposal_unmatched"
+  | "fa_unjoined_rows";
 
 /** FA ids live in their own ordinal space (FA-<ordinal>-<n>); other tables are never renumbered. */
 export const FA_CHECK_ORDINAL: Record<FaCheckId, number> = {
@@ -346,6 +347,7 @@ export const FA_CHECK_ORDINAL: Record<FaCheckId, number> = {
   fa_vehicle_incidental_missing: 2,
   fa_vehicle_vendor_unsettled: 3,
   fa_disposal_unmatched: 4,
+  fa_unjoined_rows: 5,
 };
 
 export function faFindingId(check: FaCheckId, ordinal: number): string {

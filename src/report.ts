@@ -703,12 +703,12 @@ export interface MaskedFaResult {
     voucherType: string; voucherNumber: string; reference: string;
     acquisitionDate: string; instalment: number; instalments: number;
     acquisitionCost: number; netted: number; rule: string;
-    isVehicle: boolean; incidentalSummary: string;
+    isVehicle: boolean; matchStatus: string; incidentalSummary: string;
   }>;
   disposals: Array<{
     date: string; asset: string; block: string; counterparty: string; amount: number;
     voucherType: string; voucherNumber: string; reference: string;
-    kind: string; rule: string; note: string;
+    kind: string; rule: string; matchStatus: string; note: string;
   }>;
   vehicleCosts: Array<{
     vehicle: string; block: string; firstUse: string; costType: string; status: string;
@@ -770,6 +770,7 @@ export function fixedAssetSheets(result: MaskedFaResult): Sheet[] {
       textCol("Voucher type", 12),
       textCol("Voucher no.", 22),
       textCol("Reference", 22),
+      textCol("Voucher join", 12),
       dateCol("First use"),
       textCol("Instalment", 12),
       moneyCol("Acquisition cost", 18),
@@ -789,6 +790,7 @@ export function fixedAssetSheets(result: MaskedFaResult): Sheet[] {
       p.voucherType,
       p.voucherNumber,
       p.reference,
+      p.matchStatus,
       p.acquisitionDate,
       p.instalments ? `${p.instalment} / ${p.instalments}` : "",
       p.acquisitionCost,
@@ -810,13 +812,14 @@ export function fixedAssetSheets(result: MaskedFaResult): Sheet[] {
       textCol("Voucher type", 12),
       textCol("Voucher no.", 22),
       textCol("Reference", 22),
+      textCol("Voucher join", 12),
       { header: "Kind", width: 15, format: "text" },
       { header: "Rule", width: 8, format: "text" },
       textCol("Note", 44),
     ],
     rows: result.disposals.map((d) => [
       d.date, d.asset, d.block, d.counterparty, d.amount,
-      d.voucherType, d.voucherNumber, d.reference, d.kind, d.rule, d.note,
+      d.voucherType, d.voucherNumber, d.reference, d.matchStatus, d.kind, d.rule, d.note,
     ]),
   };
 

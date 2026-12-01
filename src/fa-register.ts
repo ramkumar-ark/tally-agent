@@ -1,4 +1,4 @@
-import type { LedgerVoucherRow } from "./downstream.js";
+import type { LedgerVoucherRow, MatchStatus } from "./downstream.js";
 import {
   classifyCredit, groupAcquisitions, netDiscounts, resolveRate, round2,
   type Acquisition, type DepCtx,
@@ -55,6 +55,7 @@ const SEVERITY: Record<FaCheckId, Severity> = {
   fa_vehicle_incidental_missing: "review",
   fa_vehicle_vendor_unsettled: "review",
   fa_disposal_unmatched: "review",
+  fa_unjoined_rows: "review",
 };
 
 export interface FaCtx {
@@ -103,6 +104,8 @@ export interface FaPurchaseRow {
   netted: number;
   rule: string;             // "acquisition" | "R3"
   isVehicle: boolean;
+  /** The source voucher row's join state; "unjoined" rows carry no trustworthy voucher number/reference. */
+  matchStatus: MatchStatus;
   /** Vehicle acquisitions only, first instalment only; filled by the vehicle pass. */
   incidentalSummary: string;
 }
@@ -118,6 +121,8 @@ export interface FaDisposalRow {
   reference: string;
   kind: "sale" | "writeoff" | "disposal-signal";
   rule: string;             // "C3" | "C4" | "§9"
+  /** The source voucher row's join state; "unjoined" rows carry no trustworthy voucher number/reference. */
+  matchStatus: MatchStatus;
   note: string;
 }
 
@@ -210,6 +215,7 @@ export function analyzeFaRegister(input: FaAnalyzeInput, ctx: FaCtx): FaResult {
           netted: i === 0 ? a.netted : 0,
           rule: "acquisition",
           isVehicle: isVehicleAsset(ledger, group),
+          matchStatus: d.matchStatus,
           incidentalSummary: "",
         });
       });
@@ -228,7 +234,8 @@ export function analyzeFaRegister(input: FaAnalyzeInput, ctx: FaCtx): FaResult {
           voucherType: r.voucherType, voucherNumber: r.voucherNumber, reference: r.reference,
           acquisitionDate: "", instalment: 0, instalments: 0,
           acquisitionCost: 0, netted: 0,
-          rule: "R3", isVehicle: isVehicleAsset(ledger, group), incidentalSummary: "",
+          rule: "R3", isVehicle: isVehicleAsset(ledger, group), matchStatus: r.matchStatus,
+          incidentalSummary: "",
         });
       }
     }
@@ -239,7 +246,7 @@ export function analyzeFaRegister(input: FaAnalyzeInput, ctx: FaCtx): FaResult {
         date: r.date, asset: ledger, block: group,
         counterparty: r.counterparty, amount: Math.abs(r.amount),
         voucherType: r.voucherType, voucherNumber: r.voucherNumber, reference: r.reference,
-        kind: k.kind as "sale" | "writeoff", rule: k.rule, note: "",
+        kind: k.kind as "sale" | "writeoff", rule: k.rule, matchStatus: r.matchStatus, note: "",
       });
     }
 
@@ -401,7 +408,7 @@ export function analyzeFaRegister(input: FaAnalyzeInput, ctx: FaCtx): FaResult {
       disposals.push({
         date: r.date, asset: "", block: "", counterparty: ledger, amount,
         voucherType: r.voucherType, voucherNumber: r.voucherNumber, reference: r.reference,
-        kind: "disposal-signal", rule: "§9",
+        kind: "disposal-signal", rule: "§9", matchStatus: r.matchStatus,
         note: matched ? "matched to an asset-ledger credit" : "no matching credit in any asset ledger",
       });
       if (!matched) {
@@ -412,6 +419,28 @@ export function analyzeFaRegister(input: FaAnalyzeInput, ctx: FaCtx): FaResult {
             `verify against the disposal proof`,
         );
       }
+    }
+  }
+
+  // ---- Unjoined voucher rows (modelled on ls_unjoined_rows) ----
+  // A row the gateway could not join to its voucher has a blank or unreliable
+  // voucher number/reference. "unknown" is deliberately NOT counted: the
+  // day-book projector stamps every row "unknown" while carrying a real
+  // voucher number, so it means "no join reported", not a join failure
+  // (scrutiny's unjoinedRows makes the same call).
+  {
+    const all = [...purchases, ...disposals];
+    const bad = all.filter((r) => r.matchStatus === "unmatched" || r.matchStatus === "ambiguous");
+    if (bad.length > 0) {
+      const ambiguous = bad.filter((r) => r.matchStatus === "ambiguous").length;
+      const amount = round2(bad.reduce((s, r) => s + Math.abs(r.amount), 0));
+      push(
+        "fa_unjoined_rows", "", "", amount,
+        `${bad.length} of ${all.length} register rows could not be joined exactly to their vouchers ` +
+          `(${ambiguous} ambiguous, ${bad.length - ambiguous} unmatched): their voucher numbers and ` +
+          `references are unreliable or missing — confirm them in Tally before relying on the voucher ` +
+          `identification in this register`,
+      );
     }
   }
 

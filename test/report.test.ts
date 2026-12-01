@@ -458,12 +458,14 @@ const sampleFaResult: MaskedFaResult = {
     voucherType: "Purc", voucherNumber: "Doc 1", reference: "Doc 2",
     acquisitionDate: "20250710", instalment: 1, instalments: 1,
     acquisitionCost: 2000000, netted: 0, rule: "acquisition",
-    isVehicle: true, incidentalSummary: "insurance: capitalised; rto: not found — FA-002-1; accessories: none (not flagged)",
+    isVehicle: true, matchStatus: "matched",
+    incidentalSummary: "insurance: capitalised; rto: not found — FA-002-1; accessories: none (not flagged)",
   }],
   disposals: [{
     date: "20251005", asset: "", block: "", counterparty: "Ledger 11", amount: 96000,
     voucherType: "Sale", voucherNumber: "Doc 3", reference: "",
-    kind: "disposal-signal", rule: "§9", note: "no matching credit in any asset ledger",
+    kind: "disposal-signal", rule: "§9", matchStatus: "unmatched",
+    note: "no matching credit in any asset ledger",
   }],
   vehicleCosts: [{
     vehicle: "Ledger 7", block: "Block 30%", firstUse: "20250710", costType: "rto",
@@ -498,6 +500,11 @@ describe("fixedAssetSheets", () => {
     ]);
     expect(sheets[0].title?.join(" ")).toContain("Asset ledgers: 3");
     expect(sheets[1].rows[0]).toContain("Doc 1");
+    // The voucher-join column carries each row's join state next to its voucher ids.
+    expect(sheets[1].columns.map((c) => c.header)).toContain("Voucher join");
+    expect(sheets[1].rows[0]).toContain("matched");
+    expect(sheets[2].columns.map((c) => c.header)).toContain("Voucher join");
+    expect(sheets[2].rows[0]).toContain("unmatched");
   });
 });
 

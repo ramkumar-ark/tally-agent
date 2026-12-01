@@ -1906,7 +1906,9 @@ export function registerTools(
     "Fixed asset purchase & sale register for audit: one row per acquisition debit with date, asset, " +
       "block, counterparty, vendor, amount and voucher identification; disposals from asset-ledger credits " +
       "and disposal-signal ledgers; vehicle incidental-cost checks (insurance, RTO, accessories; s.43(1)); " +
-      "vehicle-vendor settlement. Accounting PII is masked; voucher numbers appear as Doc N aliases.",
+      "vehicle-vendor settlement. Accounting PII is masked; voucher numbers appear as Doc N aliases for " +
+      "rows whose voucher join succeeded — rows whose join failed are flagged by the unjoined-rows finding " +
+      "and their voucher number/reference is not reliable.",
     {
       company: z.string().optional()
         .describe("Company name as in Tally. Omit to use the default company."),

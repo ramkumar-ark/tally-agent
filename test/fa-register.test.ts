@@ -9,8 +9,9 @@ describe("FA finding space", () => {
     expect(faFindingId("fa_vehicle_vendor_unsettled", 1)).toBe("FA-003-1");
   });
 
-  it("owns four checks numbered 1..4", () => {
-    expect(Object.values(FA_CHECK_ORDINAL).sort()).toEqual([1, 2, 3, 4]);
+  it("owns five checks numbered 1..5", () => {
+    expect(Object.values(FA_CHECK_ORDINAL).sort()).toEqual([1, 2, 3, 4, 5]);
+    expect(FA_CHECK_ORDINAL.fa_unjoined_rows).toBe(5);
   });
 });
 
@@ -344,6 +345,77 @@ describe("FA ordering and derived views", () => {
     );
     const van = r.purchases.find((p) => p.asset === "Site Van 2")!;
     expect(van.incidentalSummary).toContain("rto: not found — FA-002-1");
+  });
+});
+
+describe("unjoined voucher rows", () => {
+  const urow = (status: LedgerVoucherRow["matchStatus"], r: LedgerVoucherRow): LedgerVoucherRow =>
+    ({ ...r, matchStatus: status });
+
+  it("raises no finding when every purchase and disposal row joined its voucher", () => {
+    const r = analyzeFaRegister({
+      ledgerRows: [{ ledger: "Mixer Plant 2", rows: [
+        row("20250710", "Machinery Supplier", 800000, "Purc", "PUR/101"),
+        row("20250630", "Buyer of Plant", -300000, "Sale", "SL/9"),
+      ] }],
+      incidentalExpenseRows: [], disposalSignals: [],
+    }, ctxFor());
+    expect(r.findings.filter((f) => f.check === "fa_unjoined_rows")).toHaveLength(0);
+    expect(r.purchases.every((p) => p.matchStatus === "matched")).toBe(true);
+    expect(r.disposals.every((d) => d.matchStatus === "matched")).toBe(true);
+  });
+
+  it("flags unmatched purchase and disposal rows once, with counts and amounts", () => {
+    const r = analyzeFaRegister({
+      ledgerRows: [{ ledger: "Mixer Plant 2", rows: [
+        urow("unmatched", row("20250710", "Machinery Supplier", 800000, "Purc", "PUR/101", "INV-2201")),
+        urow("unmatched", row("20250630", "Buyer of Plant", -300000, "Sale", "SL/9")),
+      ] }],
+      incidentalExpenseRows: [], disposalSignals: [],
+    }, ctxFor());
+    const f = r.findings.filter((x) => x.check === "fa_unjoined_rows");
+    expect(f).toHaveLength(1);
+    expect(f[0]).toMatchObject({ id: "FA-005-1", severity: "review", ledger: "", amount: 1100000 });
+    expect(f[0].detail).toContain("2 of 2 register rows");
+    expect(f[0].detail).toContain("0 ambiguous, 2 unmatched");
+    expect(f[0].detail).toContain("unreliable or missing");
+    expect(f[0].detail).not.toMatch(/\d{6,}/);
+    expect(r.purchases[0].matchStatus).toBe("unmatched");
+    expect(r.disposals[0].matchStatus).toBe("unmatched");
+  });
+
+  it("accepts an ambiguous pair of same-day vouchers (the 1678/1679 twins) without resolving them", () => {
+    const r = analyzeFaRegister({
+      ledgerRows: [{ ledger: "Mixer Plant 2", rows: [
+        urow("ambiguous", row("20260330", "Machinery Supplier", 450000, "Purc", "1678")),
+        urow("ambiguous", row("20260330", "Machinery Supplier", 50000, "Purc", "1679")),
+      ] }],
+      incidentalExpenseRows: [], disposalSignals: [],
+    }, ctxFor());
+    const f = r.findings.filter((x) => x.check === "fa_unjoined_rows");
+    expect(f).toHaveLength(1);
+    expect(f[0].detail).toContain("2 of 2 register rows");
+    expect(f[0].detail).toContain("2 ambiguous, 0 unmatched");
+    expect(f[0].amount).toBe(500000);
+    // Both twins stay listed, neither voucher is chosen over the other.
+    expect(r.purchases.map((p) => p.voucherNumber).sort()).toEqual(["1678", "1679"]);
+    expect(r.purchases.every((p) => p.matchStatus === "ambiguous")).toBe(true);
+  });
+
+  it("mixes the two counts and leaves an unknown join unflagged", () => {
+    const r = analyzeFaRegister({
+      ledgerRows: [{ ledger: "Mixer Plant 2", rows: [
+        urow("ambiguous", row("20250710", "Machinery Supplier", 800000, "Purc", "PUR/101")),
+        urow("unmatched", row("20250910", "HDFC Bank", 40000, "Payt", "PY/552")),
+        urow("unknown", row("20251110", "Machinery Supplier", 120000, "Purc", "PUR/205")),
+      ] }],
+      incidentalExpenseRows: [], disposalSignals: [],
+    }, ctxFor());
+    const f = r.findings.filter((x) => x.check === "fa_unjoined_rows");
+    expect(f).toHaveLength(1);
+    expect(f[0].detail).toContain("2 of 3 register rows");
+    expect(f[0].detail).toContain("1 ambiguous, 1 unmatched");
+    expect(f[0].amount).toBe(840000);
   });
 });
 
