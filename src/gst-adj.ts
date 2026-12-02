@@ -240,6 +240,9 @@ export function analyzeGstAdj(input: {
     }
 
     // Kind 4: 4(B)(1) reversal (ledger reclassification)
+    // Heads whose kind-4 entry this run actually posts: only their reversal
+    // credits Input, so only they may be subtracted from the residual below.
+    const kind4Posted = new Map<string, number>();
     for (const h of HEAD_ORDER) {
       const reversedAmount = threeB.itcReversed[month]?.[h] ?? 0;
       if (reversedAmount > TOLERANCE) {
@@ -249,6 +252,7 @@ export function analyzeGstAdj(input: {
           emit(4, month, date, `being itc reversal 4(b)(1) for the month ${monthName} ${yearStr}`, [
             { dr: toBeReversed, cr: inputLedger, amount: reversedAmount },
           ]);
+          if (!kindExcluded(4)) kind4Posted.set(h, reversedAmount);
         }
         const kind2Amount = threeB.netItc[month]?.[h] ?? 0;
         result.tieout.push({ month, kind: 4, head: h, entry: kind2Amount, threeB: reversedAmount, note: noteExcluded(4, "reversal already inside 4C (kind 2); ledger reclassification only") });
@@ -323,7 +327,10 @@ export function analyzeGstAdj(input: {
         for (const e of droppedEntries) droppedSum += e.tax[h] ?? 0;
 
         const claimed = threeB.netItc[month]?.[h] ?? 0;
-        const reversed = threeB.itcReversed[month]?.[h] ?? 0;
+        // Subtract the 4(B)(1) reversal only when this run posts the kind-4
+        // entry: that entry is what credits Input by the reversed amount, so
+        // with kind 4 excluded nothing credits Input for it.
+        const reversed = kind4Posted.get(h) ?? 0;
         // The kind-3 debit sits in Input alongside the books movement, so the
         // RCM portion of the claim is covered rather than an excess.
         const residual = round2(booksCredit + (rcmBooked.get(h) ?? 0) - claimed - reversed - newlySum + droppedSum);

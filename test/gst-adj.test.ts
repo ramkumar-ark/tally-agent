@@ -468,6 +468,47 @@ const mayMv = new Map<string, number>();
     });
   });
 
+  describe("residual against a 4(B)(1) reversal left out of the run", () => {
+    const revThreeB = () => makeAdjThreeB({
+      netItc: { "2025-05": { ...emptyHead, cgst: 100 } },
+      itcReversed: { "2025-05": { ...emptyHead, cgst: 50 } },
+    });
+    // Books hold exactly the 4C claim, so with no reversal subtracted the
+    // residual is zero.
+    const revMovements = () => {
+      const movements = new Map<string, Map<string, number>>();
+      const mayMv = new Map<string, number>();
+      mayMv.set("Input CGST A/c", 100);
+      movements.set("2025-05", mayMv);
+      return movements;
+    };
+    const listDiffs = { "2025-05": { newly: [], dropped: [] } };
+
+    it("does not subtract the reversal when kind 4 is excluded", () => {
+      const result = analyzeGstAdj({
+        threeB: revThreeB(), movements: revMovements(), config: cfg, listDiffs,
+        excludeKinds: [4],
+      });
+
+      expect(result.entries.find((e) => e.kind === 4)).toBeUndefined();
+      expect(result.tieout.filter((t) => t.kind === 4)).toHaveLength(1);
+      expect(result.entries.find((e) => e.kind === 8)).toBeUndefined();
+      expect(result.residual).toHaveLength(0);
+      expect(result.findings.filter((f) => f.id === "gadj_claim_exceeds_books")).toHaveLength(0);
+    });
+
+    it("still subtracts the reversal when the kind 4 entry is posted", () => {
+      const result = analyzeGstAdj({
+        threeB: revThreeB(), movements: revMovements(), config: cfg, listDiffs,
+      });
+
+      expect(result.entries.find((e) => e.kind === 4)).toBeDefined();
+      expect(result.entries.find((e) => e.kind === 8)).toBeUndefined();
+      expect(result.residual).toHaveLength(0);
+      expect(result.findings.filter((f) => f.id === "gadj_claim_exceeds_books")).toHaveLength(1);
+    });
+  });
+
   describe("kind 7 — TDS credit from config", () => {
     it("reports warning when tds ledger movement differs from config figure", () => {
       const cfg7 = { ...cfg, gstTdsCredit: { "2025-05": { cgst: 300 } } };
