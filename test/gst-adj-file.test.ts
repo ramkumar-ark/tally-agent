@@ -88,6 +88,46 @@ describe("gstAdjEnvelope", () => {
     }
   });
 
+  it("emits all debits first, then all credits (multi-leg voucher)", () => {
+    const entryKind1ThreeHeads: GadjEntry = {
+      kind: 1,
+      month: "2025-05",
+      date: "20250531",
+      narration: "being output gst for the month May 2025",
+      legs: [
+        { dr: "Output IGST A/c", cr: "IGST Payable A/c", amount: 100 },
+        { dr: "Output CGST A/c", cr: "CGST Payable A/c", amount: 400 },
+        { dr: "Output SGST A/c", cr: "SGST Payable A/c", amount: 400 },
+      ],
+    };
+    const env = gstAdjEnvelope([entryKind1ThreeHeads], threeB, "Journal");
+    const v = (env as { tallymessage: Record<string, unknown>[] }).tallymessage[0];
+    const entries = v.allledgerentries as Array<{
+      ledgername: string;
+      isdeemedpositive: boolean;
+      amount: string;
+    }>;
+
+    expect(entries.map((e) => e.ledgername)).toEqual([
+      "Output IGST A/c",
+      "Output CGST A/c",
+      "Output SGST A/c",
+      "IGST Payable A/c",
+      "CGST Payable A/c",
+      "SGST Payable A/c",
+    ]);
+
+    for (const e of entries) {
+      if (e.isdeemedpositive) {
+        expect(Number(e.amount)).toBeLessThan(0);
+      } else {
+        expect(Number(e.amount)).toBeGreaterThan(0);
+      }
+    }
+    const sum = entries.reduce((acc, e) => acc + Number(e.amount), 0);
+    expect(sum).toBe(0);
+  });
+
   it("narration and date round-trip", () => {
     const env = gstAdjEnvelope([entryKind1, entryKind2], threeB, "Journal");
     for (const v of (env as { tallymessage: Record<string, unknown>[] }).tallymessage) {

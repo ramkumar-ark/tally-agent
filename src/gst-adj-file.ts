@@ -54,22 +54,22 @@ export function gstAdjEnvelope(
     cmpgstregistrationtype: "Regular",
     numberingstyle: "Auto Renumber",
     vouchernumberseries: "Default",
-    allledgerentries: entry.legs.flatMap((leg) => [
-      {
+    allledgerentries: [
+      ...entry.legs.map((leg) => ({
         ledgername: leg.dr,
         isdeemedpositive: true,
         ispartyledger: false,
         amount: (-leg.amount).toFixed(2),
         vatexpamount: (-leg.amount).toFixed(2),
-      },
-      {
+      })),
+      ...entry.legs.map((leg) => ({
         ledgername: leg.cr,
         isdeemedpositive: false,
         ispartyledger: false,
         amount: leg.amount.toFixed(2),
         vatexpamount: leg.amount.toFixed(2),
-      },
-    ]),
+      })),
+    ],
   }));
   return { tallymessage };
 }
