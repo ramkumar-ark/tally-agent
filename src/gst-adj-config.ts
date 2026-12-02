@@ -122,7 +122,7 @@ export function loadGstAdjConfig(path: string | undefined, warn: (msg: string) =
           const headObj = mv as Record<string, unknown> | undefined;
           if (!headObj) throwKey(path, `${k}.${mk}`, "must be an object");
           for (const [hk, hv] of Object.entries(headObj)) {
-            if (typeof hv !== "string") throwKey(path, `${k}.${mk}.${hk}`, "must be a string");
+            if (hv !== "reversed") throwKey(path, `${k}.${mk}.${hk}`, "must be \"reversed\"");
             cfg.residualMarks[mk] = cfg.residualMarks[mk] ?? {};
             cfg.residualMarks[mk][hk] = hv;
           }

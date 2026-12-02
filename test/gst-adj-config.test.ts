@@ -19,4 +19,8 @@ describe("loadGstAdjConfig", () => {
     expect(c.gstTdsCredit["2025-05"]?.cgst).toBe(500);
     expect(c.residualMarks["2025-08"]?.sgst).toBe("reversed");
   });
+  it("rejects a residual mark that is not \"reversed\", citing month and head", () => {
+    expect(() => loadGstAdjConfig("test/fixtures/gst-adj-bad-mark.json", () => {}))
+      .toThrow(/residualMarks\.2025-07\.cgst/);
+  });
 });

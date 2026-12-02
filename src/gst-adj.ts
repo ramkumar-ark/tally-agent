@@ -353,8 +353,9 @@ export function analyzeGstAdj(input: {
           result.tieout.push({ month, kind: 6, head: h, entry: droppedSum, threeB: null, note: noteExcluded(6, "reflected+claimed") });
         }
 
+        const residualMark = config.residualMarks[month]?.[h];
         if (residual > 1) {
-          const routeName = config.residualMarks[month]?.[h] === "reversed" ? "toBeReversed" : "toBeBooked";
+          const routeName = residualMark === "reversed" ? "toBeReversed" : "toBeBooked";
           const routeLedger = routeName === "toBeReversed" ? toBeReversed : toBeBooked;
           if (routeLedger && inputLedger) {
             emit(8, month, date, `being input gst for the month ${monthName} ${yearStr}`, [
@@ -368,9 +369,25 @@ export function analyzeGstAdj(input: {
             else { result.residual.push({ head: h, route: routeName, amount: residual, months: [month] }); }
           }
         } else if (residual < -1) {
+          const overClaim = residualMark === "reversed";
+          if (overClaim && toBeReversed && inputLedger) {
+            emit(8, month, date, `being input gst for the month ${monthName} ${yearStr}`, [
+              { dr: inputLedger, cr: toBeReversed, amount: Math.abs(residual) },
+            ]);
+          }
+          if (overClaim) {
+            result.tieout.push({ month, kind: 8, head: h, entry: Math.abs(residual), threeB: null, note: noteExcluded(8, "residual shortfall routed to toBeReversed as an over-claim") });
+            if (!kindExcluded(8)) {
+              const existing = result.residual.find((r) => r.head === h && r.route === "toBeReversed");
+              if (existing) { existing.amount += residual; existing.months.push(month); }
+              else { result.residual.push({ head: h, route: "toBeReversed", amount: residual, months: [month] }); }
+            }
+          }
           result.findings.push({
             id: "gadj_claim_exceeds_books", severity: "warning",
-            detail: `claim exceeds books for ${h} at ${displayDate(date)}`,
+            detail: overClaim
+              ? `claim exceeds books for ${h} at ${displayDate(date)}; routed to toBeReversed as an over-claim`
+              : `claim exceeds books for ${h} at ${displayDate(date)}`,
           });
         }
       }

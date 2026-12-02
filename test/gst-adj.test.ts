@@ -745,6 +745,48 @@ const mayMv = new Map<string, number>();
       expect(overClaim!.severity).toBe("warning");
       expect(overClaim!.detail).toContain(displayDate("20250731"));
       expect(result.entries.find((e) => e.kind === 8)).toBeUndefined();
+      expect(result.residual).toHaveLength(0);
+    });
+
+    it("routes a negative residual (over-claim) to toBeReversed when the mark says so", () => {
+      const cfgR = {
+        ...cfg,
+        residualMarks: { "2025-07": { cgst: "reversed" } },
+      };
+      const threeB = makeAdjThreeB({
+        months: ["2025-07"],
+        netItc: { "2025-07": { ...emptyHead, cgst: 100 } },
+      });
+      const movements = new Map<string, Map<string, number>>();
+      const julMv = new Map<string, number>();
+      julMv.set("Input CGST A/c", 50);
+      movements.set("2025-07", julMv);
+
+      const listDiffs = { "2025-07": { newly: [], dropped: [] } };
+
+      const result = analyzeGstAdj({ threeB, movements, config: cfgR, listDiffs });
+
+      const kindR = result.entries.find((e) => e.kind === 8);
+      expect(kindR).toBeDefined();
+      expect(kindR!.legs).toHaveLength(1);
+      expect(kindR!.legs[0]).toEqual({ dr: "Input CGST A/c", cr: "Input CGST To Be Reversed A/c", amount: 50 });
+
+      const tieout = result.tieout.filter((t) => t.kind === 8);
+      expect(tieout).toHaveLength(1);
+      expect(tieout[0]).toEqual({
+        month: "2025-07", kind: 8, head: "cgst", entry: 50, threeB: null,
+        note: "residual shortfall routed to toBeReversed as an over-claim",
+      });
+
+      expect(result.residual).toEqual([
+        { head: "cgst", route: "toBeReversed", amount: -50, months: ["2025-07"] },
+      ]);
+
+      const overClaim = result.findings.find((f) => f.id === "gadj_claim_exceeds_books");
+      expect(overClaim).toBeDefined();
+      expect(overClaim!.severity).toBe("warning");
+      expect(overClaim!.detail).toContain(displayDate("20250731"));
+      expect(overClaim!.detail).toContain("routed to toBeReversed as an over-claim");
     });
   });
 

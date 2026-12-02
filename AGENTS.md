@@ -1946,6 +1946,11 @@ When updating this file, preserve this bar for all agents and keep entries conci
   the negation is the *only* place.
 - The 3B parser (`src/gst-adj-3b.ts`) reads **input rows only** — no cached formulas. DSV and RVS
   workbooks share an identical SPEQTA row map, so one parser serves both inputs.
+- `config.residualMarks[month][head]` accepts only `"reversed"` (the loader throws on any other
+  value): on a POSITIVE residual it keeps the toBeReversed route, and on a NEGATIVE residual it
+  routes the over-claim — `Dr Input / Cr toBeReversed` for `|residual|`, a tie-out note and a
+  negative `result.residual` row — while still raising `gadj_claim_exceeds_books`; unmarked negative
+  residuals stay finding-only.
 - The 2B list parser (`src/gst-adj-2b.ts`) maps five real reconciliation column layouts by **joined
   header text** (row 6+7 compound), takes the month from the **in-sheet A3 period** (filenames lie —
   jan=feb=mar copies are byte-identical), and treats a missing file or sheet as an empty list (no error).
