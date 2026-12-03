@@ -552,6 +552,41 @@ const mayMv = new Map<string, number>();
       expect(findings[0].severity).toBe("review");
       expect(findings[0].detail).toBe("tds ledger has no books movement; the 3B workbook carries no TDS section; figure taken from config");
     });
+
+    it("emits one kind 7 voucher for the month with Dr payable / Cr tds per head", () => {
+      const cfg7 = { ...cfg, gstTdsCredit: { "2025-05": { cgst: 300, sgst: 200 } } };
+      const threeB = makeAdjThreeB({ tdsSectionPresent: true });
+      const result = analyzeGstAdj({ threeB, movements: new Map(), config: cfg7, knownLedgers: new Set() });
+
+      const kind7 = result.entries.filter((e) => e.kind === 7);
+      expect(kind7).toHaveLength(1);
+      expect(kind7[0].month).toBe("2025-05");
+      expect(kind7[0].narration).toBe("being tds credit for the month May 2025");
+      expect(kind7[0].legs).toEqual([
+        { dr: "CGST Payable A/c", cr: "GST TDS CGST A/c", amount: 300 },
+        { dr: "SGST Payable A/c", cr: "GST TDS SGST A/c", amount: 200 },
+      ]);
+    });
+
+    it("emits a single two-line kind 7 voucher when only one head has a figure", () => {
+      const cfg7 = { ...cfg, gstTdsCredit: { "2025-05": { sgst: 150 } } };
+      const threeB = makeAdjThreeB({ tdsSectionPresent: true });
+      const result = analyzeGstAdj({ threeB, movements: new Map(), config: cfg7, knownLedgers: new Set() });
+
+      const kind7 = result.entries.filter((e) => e.kind === 7);
+      expect(kind7).toHaveLength(1);
+      expect(kind7[0].legs).toEqual([
+        { dr: "SGST Payable A/c", cr: "GST TDS SGST A/c", amount: 150 },
+      ]);
+    });
+
+    it("emits no kind 7 entry when the month has no figure", () => {
+      const cfg7 = { ...cfg, gstTdsCredit: { "2025-06": { cgst: 300 } } };
+      const threeB = makeAdjThreeB({ tdsSectionPresent: true });
+      const result = analyzeGstAdj({ threeB, movements: new Map(), config: cfg7, knownLedgers: new Set() });
+
+      expect(result.entries.filter((e) => e.kind === 7)).toHaveLength(0);
+    });
   });
 
   describe("kind 5 — newly listed in 2B", () => {

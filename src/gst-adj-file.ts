@@ -124,9 +124,13 @@ export async function writeGstAdjPaper(
 
   const grouped = new Map<string, number>();
   for (const entry of result.entries) {
-    const head = headOf(entry.legs[0]?.dr ?? "", config);
-    const key = `${entry.month}|${entry.kind}|${head}`;
-    grouped.set(key, (grouped.get(key) ?? 0) + entry.legs.reduce((sum, l) => sum + l.amount, 0));
+    // Per leg: a multi-head entry (kind 7's merged TDS voucher, kind 1's
+    // output voucher) must split across heads, not land on legs[0]'s head.
+    for (const leg of entry.legs) {
+      const head = headOf(leg.dr, config);
+      const key = `${entry.month}|${entry.kind}|${head}`;
+      grouped.set(key, (grouped.get(key) ?? 0) + leg.amount);
+    }
   }
   const sortedKeys = Array.from(grouped.keys()).sort();
   for (const key of sortedKeys) {

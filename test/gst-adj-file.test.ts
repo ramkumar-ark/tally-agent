@@ -128,6 +128,30 @@ describe("gstAdjEnvelope", () => {
     expect(sum).toBe(0);
   });
 
+  it("kind 7 TDS voucher lists both payable debits before both TDS credits", () => {
+    const kind7: GadjEntry = {
+      kind: 7,
+      month: "2025-05",
+      date: "20250531",
+      narration: "being tds credit for the month May 2025",
+      legs: [
+        { dr: "CGST Payable A/c", cr: "GST TDS CGST A/c", amount: 300 },
+        { dr: "SGST Payable A/c", cr: "GST TDS SGST A/c", amount: 200 },
+      ],
+    };
+    const env = gstAdjEnvelope([kind7], threeB, "Journal");
+    const v = (env as { tallymessage: Record<string, unknown>[] }).tallymessage[0];
+    const entries = v.allledgerentries as Array<{ ledgername: string; isdeemedpositive: boolean }>;
+
+    expect(entries.map((e) => e.ledgername)).toEqual([
+      "CGST Payable A/c",
+      "SGST Payable A/c",
+      "GST TDS CGST A/c",
+      "GST TDS SGST A/c",
+    ]);
+    expect(entries.map((e) => e.isdeemedpositive)).toEqual([true, true, false, false]);
+  });
+
   it("narration and date round-trip", () => {
     const env = gstAdjEnvelope([entryKind1, entryKind2], threeB, "Journal");
     for (const v of (env as { tallymessage: Record<string, unknown>[] }).tallymessage) {
@@ -284,6 +308,30 @@ describe("writeGstAdjPaper", () => {
     expect(content).toContain("| Month | Kind | Head | Entry | ThreeB | Note |");
     expect(content).toContain("null");
     expect(content).not.toContain("Excluded from this run");
+  });
+
+  it("splits a multi-head kind 7 entry across heads in the Month × Kind × Head table", async () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "gst-adj-"));
+    const kind7: GadjEntry = {
+      kind: 7, month: "2025-05", date: "20250531",
+      narration: "being tds credit for the month May 2025",
+      legs: [
+        { dr: "CGST Payable A/c", cr: "GST TDS CGST A/c", amount: 300 },
+        { dr: "SGST Payable A/c", cr: "GST TDS SGST A/c", amount: 200 },
+      ],
+    };
+    const path = await writeGstAdjPaper({
+      reportDir: tmpDir,
+      fy: "25-26",
+      threeB,
+      result: { ...result, entries: [...entries, kind7] },
+      config: cfg,
+      contributions,
+    });
+
+    const content = readFileSync(path, "utf8");
+    expect(content).toContain(`| 2025-05 | 7 | cgst | ${money(300)} |`);
+    expect(content).toContain(`| 2025-05 | 7 | sgst | ${money(200)} |`);
   });
 
   it("records the months and kinds this run left out", async () => {

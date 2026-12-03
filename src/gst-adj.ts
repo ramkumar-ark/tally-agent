@@ -259,7 +259,8 @@ export function analyzeGstAdj(input: {
       }
     }
 
-    // Kind 7: TDS credit from config
+    // Kind 7: TDS credit from config — one voucher per month carrying every
+    // head's leg (Dr Payable / Cr TDS), matching the Tally entry layout.
     const anyGstTdsCredit = Object.values(config.gstTdsCredit).some((monthMap) =>
       Object.values(monthMap).some((v) => v > 0),
     );
@@ -277,6 +278,7 @@ export function analyzeGstAdj(input: {
         });
       }
     }
+    const kind7Legs: Array<{ dr: string; cr: string; amount: number }> = [];
     for (const h of HEAD_ORDER) {
       const configFigure = config.gstTdsCredit[month]?.[h];
       if (!configFigure || configFigure <= TOLERANCE) continue;
@@ -284,9 +286,7 @@ export function analyzeGstAdj(input: {
       const tdsLedger = config.heads[h]!.tds;
       const payable = config.heads[h]?.payable;
       if (payable) {
-        emit(7, month, date, `being tds credit for the month ${monthName} ${yearStr}`, [
-          { dr: tdsLedger, cr: payable, amount: configFigure },
-        ]);
+        kind7Legs.push({ dr: payable, cr: tdsLedger, amount: configFigure });
       }
       const mv = movements.get(month);
       if (mv && mv.has(tdsLedger)) {
@@ -303,6 +303,9 @@ export function analyzeGstAdj(input: {
           detail: `tds ledger has no books movement${tdsSectionNote}`,
         });
       }
+    }
+    if (kind7Legs.length > 0) {
+      emit(7, month, date, `being tds credit for the month ${monthName} ${yearStr}`, kind7Legs);
     }
 
     // Kinds 5/6/R: list-driven entries and residual routing
