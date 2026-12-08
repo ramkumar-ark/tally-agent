@@ -45,6 +45,15 @@ tool that fills a **copy** of the operator's Winman workbook — the source
 workbook is never modified. The design of record for each lane is the
 corresponding document in [`docs/design/`](docs/design/).
 
+## Opening TallyPrime deterministically
+
+[`scripts/tally-open/`](scripts/tally-open/) opens a TallyPrime company straight
+from its data folder and sets the financial period with no LLM in the loop —
+PowerShell 5.1 (`open-tally.ps1`) plus a thin WSL wrapper (`open-tally.sh`). It
+backs up and always restores `tally.ini`, launches with `/NOINILOAD /LOAD`, signs
+the company in from run-time credentials, and verifies the company and period.
+See [`scripts/tally-open/README.md`](scripts/tally-open/README.md).
+
 ## Tool registry (44 read-only tools)
 
 Every tool below is registered in [`src/index.ts`](src/index.ts); the

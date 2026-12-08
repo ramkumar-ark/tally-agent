@@ -1,0 +1,18 @@
+;; period-set.tdl - minimal TDL loaded by open-tally.ps1 at TallyPrime startup.
+;;
+;; It declares the two variables that /SETVAR fills (PeriodFrom, PeriodTo, each
+;; yyyyMMdd) and one function that copies them into Tally's SVFromDate/SVToDate.
+;; open-tally.ps1 runs the function with /PREACTION:CALL:TallyOpenSetPeriod.
+;;
+;; Deliberately tiny: a malformed startup TDL can stop TallyPrime from loading,
+;; so anything not needed to set the period is kept out of this file. Period
+;; verification is done on screen (see the README) until a gateway read-back is
+;; proven live.
+
+[System: Variable]
+	Variable : PeriodFrom : String : ""
+	Variable : PeriodTo : String : ""
+
+[Function: TallyOpenSetPeriod]
+	Set : SVFromDate : $$Date:@@PeriodFrom
+	Set : SVToDate : $$Date:@@PeriodTo
