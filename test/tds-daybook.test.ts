@@ -173,6 +173,33 @@ describe("projectLedgerRows", () => {
     expect(alpha[0].rows[0].draws).toBeUndefined();
   });
 
+  it("does not treat a normal TDS purchase voucher's debits as draws (voucher 3261)", () => {
+    // A real `Purchase - GST` voucher: the duty line sums to the TDS withheld
+    // on the party's bill, not to a partner's draw. The party and the duty are
+    // the voucher's two credit lines; the fee and both tax lines are debits.
+    const purchaseGst: VoucherRow = {
+      date: "20260113",
+      voucherType: "Purchase - GST",
+      voucherNumber: "3261",
+      partyLedgerName: "Annai Business Solutions A/c",
+      cancelled: false,
+      entries: [
+        { ledger: "Annai Business Solutions A/c", amount: -324000 },
+        { ledger: "Professional Fees Paid - 18% A/c", amount: 300000 },
+        { ledger: "Input CGST A/c", amount: 27000 },
+        { ledger: "Input SGST A/c", amount: 27000 },
+        { ledger: "TDS Payable - 194J (Professional Fee) A/c", amount: -30000 },
+      ],
+    };
+    const hint = {
+      isDutyLedger: (n: string) => n === "TDS Payable - 194J (Professional Fee) A/c",
+      isPartyLedger: (n: string) => n === "Annai Business Solutions A/c",
+    };
+    const out = projectLedgerRows([purchaseGst], ["TDS Payable - 194J (Professional Fee) A/c"], hint);
+    expect(out[0].rows[0].draws).toBeUndefined();
+    expect(out[0].rows[0].counterparty).toBe("Annai Business Solutions A/c");
+  });
+
   it("omits draws for a single-draw duty credit", () => {
     const single: VoucherRow = {
       date: "20250510",

@@ -148,8 +148,17 @@ export function projectLedgerRows(
       // A duty credit that sums several same-sign debit lines (`Dr A X /
       // Dr B Y / Cr Duty X+Y`) is stamped with those draws so the engine can
       // split it per party (2026-09-26o item 038). Only duty rows carry them.
+      // The duty must be the voucher's SOLE credit line: a normal TDS voucher
+      // (`Dr Expense / Dr Input CGST / Dr Input SGST / Cr Party / Cr Duty`)
+      // also has several debit lines, but its duty credit offsets the party's
+      // bill, not the debits — stamping draws split it across fee and tax and
+      // left the deduction unpaired (voucher 3261). A real draw journal
+      // (`Dr Partner A / Dr Partner B / Cr Duty`) has exactly one credit.
+      const creditLines = v.entries.filter(
+        (e) => Math.abs(e.amount) > ZERO && e.amount < -ZERO,
+      ).length;
       const draws =
-        isDutyRow && entry.amount < -ZERO
+        isDutyRow && entry.amount < -ZERO && creditLines === 1
           ? v.entries
               .filter((e, j) => j !== i && Math.abs(e.amount) > ZERO && e.amount > ZERO)
               .map((e) => ({ ledger: e.ledger, amount: e.amount }))

@@ -1430,6 +1430,11 @@ When updating this file, preserve this bar for all agents and keep entries conci
   a challan that did cover its share removes that share of the base — never the whole section gross. The same
   proportional rule applies per booking (`b.gross × ded.tax / liability`) for non-timing sections, so a split
   draw that carries only part of a booking's tax disallows only that share.
+- **Draws are stamped only when the duty credit is the voucher's ONLY credit line** (2026-12-08,
+  `projectLedgerRows`): a real partner-draw journal is `Dr A / Dr B / Cr Duty` with no other creditor. A normal
+  TDS purchase/service voucher also has the party credit beside the duty credit, so its fee/GST debits are not
+  draws; the old "any 2+ debit lines" rule split 194J and 194C credits across them and produced false
+  not-deducted/short findings. Multiple duty credits never split — each is a separate liability.
 - **Duty and expense classification is the operator's `Ledger Kind`** (`kind?: "expense" | "duty"`,
   omitted = expense; src/tds-file.ts, src/review.ts `expenseLedgerNames`). A hand-built test operator that
   omits `kind` on a duty row makes that ledger expense too, so its duty credit is read as a reduction of

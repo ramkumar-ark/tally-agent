@@ -1886,6 +1886,23 @@ describe("debit-note netting (2026-09-26o items 4/5)", () => {
     expect(out.totals.notDeducted).toBe(100);
   });
 
+  it("applies the 194Q threshold to the netted purchase value, so a return can keep a supplier below ₹50 lakh", () => {
+    const out = run(tdsCtx(qOp), [], [
+      {
+        ledger: "GST Purchase",
+        rows: [
+          row("20250410", "B/1", 4000000, partyA),
+          row("20250610", "B/2", 2000000, partyA),
+          debitNote("20250620", "DN/1", 1500000, partyA),
+        ],
+      },
+    ]);
+    expect(out.events.bookings).toHaveLength(2);
+    expect(out.events.bookings.reduce((s, b) => s + b.gross, 0)).toBe(4500000);
+    expect(ofCheck(out, "tds_not_deducted")).toEqual([]);
+    expect(out.totals.notDeducted).toBe(0);
+  });
+
   it("an advance credit before any bill carries forward to the next booking", () => {
     const out = run(tdsCtx(), [], [
       {
