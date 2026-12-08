@@ -20,6 +20,11 @@ if [ ! -x "$ps" ]; then
   fi
 fi
 
+# Windows processes launched from WSL do not inherit the Linux environment; the
+# credential variables must be listed in WSLENV to cross the interop boundary.
+# They are shared by value, never on the command line or on disk.
+export WSLENV="${WSLENV:+$WSLENV:}TALLY_USERNAME:TALLY_PASSWORD"
+
 win_tmp=$("$ps" -NoProfile -Command '[Console]::Out.Write($env:TEMP)' | tr -d '\r')
 if [ -z "$win_tmp" ]; then
   echo "ERROR=cannot-locate-windows-temp" >&2

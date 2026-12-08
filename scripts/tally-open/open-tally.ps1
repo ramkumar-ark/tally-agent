@@ -5,11 +5,12 @@
 
 .DESCRIPTION
   Deterministic (no LLM) companion to the tally-prime-company-session skill.
-  It discovers the company folder, points TallyPrime at the data folder through
-  a backed-up-and-restored tally.ini, launches it with /NOINILOAD and /LOAD,
-  sets the period with a tiny TDL (keystrokes as fallback), signs the company
-  in when credentials are supplied, then verifies the loaded company through the
-  port-9000 gateway and the period on screen.
+  It discovers the company folder, launches TallyPrime pointed at the data
+  folder through the /path: startup switch (tally.ini is never modified),
+  opens the company with /NOINILOAD and /LOAD, sets the period with a tiny TDL
+  (keystrokes as fallback), signs the company in when credentials are supplied,
+  then verifies the loaded company through the port-9000 gateway and the period
+  on screen.
 
   Credentials are read only from the TALLY_USERNAME / TALLY_PASSWORD
   environment variables or an interactive secure prompt. They are never
@@ -45,13 +46,11 @@ param(
     [string]$CompanyNumber = '',
     [string]$CompanyName = '',
     [string]$TallyExe = '',
-    [string]$TallyIni = '',
     [int]$Port = 9000,
     [int]$WindowTimeoutSec = 60,
     [int]$GatewayTimeoutSec = 60,
     [int]$LoginTimeoutSec = 30,
-    [switch]$PromptForCredentials,
-    [switch]$KeepIniBackup
+    [switch]$PromptForCredentials
 )
 
 $ErrorActionPreference = 'Stop'
@@ -63,7 +62,6 @@ function Write-Step {
 }
 
 $launched = $null
-$backupPath = $null
 $exitCode = 0
 $screenshot = $null
 
@@ -71,7 +69,6 @@ try {
     $range = Test-TallyPeriodRange -From $From -To $To
     $dataDir = Test-TallyDataPath -DataPath $DataPath
     $exePath = Resolve-TallyExePath -ExePath $TallyExe
-    $iniPath = Resolve-TallyIniPath -ExePath $exePath -IniPath $TallyIni
     $tdlPath = Join-Path $PSScriptRoot 'period-set.tdl'
     if (-not (Test-Path -LiteralPath $tdlPath -PathType Leaf)) {
         throw "The period TDL file is missing at '$tdlPath'."
@@ -95,21 +92,25 @@ try {
         }
     }
 
-    Write-Step 'backing up tally.ini'
-    $backupPath = Backup-TallyIni -Path $iniPath
-    Write-Host "INI_BACKUP=$backupPath"
-
-    Write-Step 'pointing tally.ini at the data folder'
-    Set-TallyIniValue -Path $iniPath -Key 'Data' -Value $dataDir
-
     Write-Step 'launching TallyPrime'
-    $launchArgs = New-TallyLaunchArguments -CompanyNumber $company.Number -TdlPath $tdlPath -From $range.From -To $range.To -PreAction
+    $launchArgs = New-TallyLaunchArguments -CompanyNumber $company.Number -TdlPath $tdlPath -From $range.From -To $range.To -DataPath $dataDir -PreAction
     $launched = Start-TallyProcess -ExePath $exePath -Arguments $launchArgs
     Write-Host "PID=$($launched.Id)"
 
     Write-Step 'waiting for the TallyPrime window'
     Wait-TallyWindow -Process $launched -TimeoutSec $WindowTimeoutSec
     Write-Host "WINDOW=$($launched.MainWindowTitle)"
+
+    Start-Sleep -Seconds 2
+    for ($attempt = 0; $attempt -lt 5; $attempt++) {
+        if (Test-TallyStartupWarning -Process $launched) {
+            Write-Host 'DISMISSED_STARTUP_WARNING=yes'
+            Send-TallyKeys -Keys '{ENTER}'
+            Start-Sleep -Seconds 1
+        } else {
+            break
+        }
+    }
 
     $loadedWithoutLogin = $false
     $graceDeadline = (Get-Date).AddSeconds([Math]::Min($LoginTimeoutSec, 8))
@@ -152,13 +153,15 @@ try {
         throw "Period verification failed: $($verify.Reason). Screenshot: $($verify.Screenshot)"
     }
     $screenshot = $verify.Screenshot
-    Write-Host "PERIOD_VERIFIED=$($verify.Line.Trim())"
+    Write-Host 'PERIOD_VERIFIED=yes'
+    Write-Host "PERIOD_SCREENSHOT=$screenshot"
     Write-Host 'RESULT=ok'
 } catch {
     $exitCode = 1
     Write-Host ("ERROR=" + $_.Exception.Message)
     if ($null -ne $launched -and -not $launched.HasExited) {
         try {
+            Focus-TallyWindow -Process $launched
             $screenshot = Save-TallyScreenshot -Process $launched
             Write-Host "SCREENSHOT=$screenshot"
         } catch {
@@ -166,15 +169,7 @@ try {
         }
     }
 } finally {
-    if ($null -ne $backupPath) {
-        try {
-            Restore-TallyIni -Path $iniPath -BackupPath $backupPath -KeepBackup:$KeepIniBackup
-            Write-Host 'INI_RESTORED=yes'
-        } catch {
-            Write-Host ("INI_RESTORE_FAILED=" + $_.Exception.Message)
-            $exitCode = 1
-        }
-    }
+    Write-Host 'INI_UNTOUCHED=yes'
     if ($exitCode -ne 0 -and $null -ne $launched -and -not $launched.HasExited) {
         try { Stop-Process -Id $launched.Id -Force } catch {}
     }

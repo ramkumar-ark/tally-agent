@@ -4,6 +4,9 @@
 ;; yyyyMMdd) and one function that copies them into Tally's SVFromDate/SVToDate.
 ;; open-tally.ps1 runs the function with /PREACTION:CALL:TallyOpenSetPeriod.
 ;;
+;; TDL function statements are numbered (the parser rejects an unlabelled body);
+;; the recipe mirrors the documented "/TDL + /SETVAR" period example.
+;;
 ;; Deliberately tiny: a malformed startup TDL can stop TallyPrime from loading,
 ;; so anything not needed to set the period is kept out of this file. Period
 ;; verification is done on screen (see the README) until a gateway read-back is
@@ -14,5 +17,10 @@
 	Variable : PeriodTo : String : ""
 
 [Function: TallyOpenSetPeriod]
-	Set : SVFromDate : $$Date:@@PeriodFrom
-	Set : SVToDate : $$Date:@@PeriodTo
+	10 : Set : SVFromDate : $$Date:@@PeriodFrom
+	20 : Set : SVToDate : $$Date:@@PeriodTo
+	30 : Return : "Gateway of Tally"
+
+[System: Formula]
+	PeriodFrom : ##PeriodFrom
+	PeriodTo : ##PeriodTo

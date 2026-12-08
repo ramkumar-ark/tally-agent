@@ -90,7 +90,7 @@ function Find-CompanyFolders {
 
 function Select-CompanyFolder {
     param([object[]]$Folders, [string]$CompanyNumber = '')
-    $list = @($Folders)
+    if ($null -eq $Folders) { $list = @() } else { $list = @($Folders) }
     if (-not [string]::IsNullOrWhiteSpace($CompanyNumber)) {
         $exact = @($list | Where-Object { $_.Number -eq $CompanyNumber })
         if ($exact.Count -eq 1) { return $exact[0] }
@@ -122,6 +122,7 @@ function Get-RunningTallyProcesses {
 
 function Assert-TallyNotRunning {
     param([object[]]$Processes)
+    if ($null -eq $Processes) { return }
     $list = @($Processes)
     if ($list.Count -gt 0) {
         $ids = (@($list | ForEach-Object { "PID $($_.Id)" }) -join ', ')
@@ -195,6 +196,7 @@ function New-TallyLaunchArguments {
         [string]$TdlPath,
         [string]$From,
         [string]$To,
+        [string]$DataPath = '',
         [switch]$PreAction
     )
     if ([string]::IsNullOrWhiteSpace($CompanyNumber)) {
@@ -210,7 +212,12 @@ function New-TallyLaunchArguments {
     }
     $built = @(
         '/NOINILOAD',
-        "/LOAD:$CompanyNumber",
+        "/LOAD:$CompanyNumber"
+    )
+    if (-not [string]::IsNullOrWhiteSpace($DataPath)) {
+        $built += ('/path:"' + $DataPath + '"')
+    }
+    $built += @(
         $tdlArg,
         "/SETVAR:PeriodFrom:$From",
         "/SETVAR:PeriodTo:$To"
@@ -381,7 +388,7 @@ function Send-TallyLogin {
     Add-Type -AssemblyName System.Windows.Forms
     Focus-TallyWindow -Process $Process
     Send-TallyKeys -Keys ((ConvertTo-SendKeysText -Text $Username) + '{ENTER}')
-    Start-Sleep -Milliseconds 800
+    Start-Sleep -Milliseconds 1200
     Send-TallyKeys -Keys ((ConvertTo-SendKeysText -Text $Password) + '{ENTER}')
     Start-Sleep -Milliseconds $SettleMs
 }
@@ -486,8 +493,18 @@ function Get-TallyExpectedPeriodTokens {
     return @((& $fmt $From), (& $fmt $To))
 }
 
+function Test-TallyStartupWarning {
+    param([System.Diagnostics.Process]$Process)
+    Focus-TallyWindow -Process $Process
+    $img = Save-TallyScreenshot -Process $Process
+    $text = Get-OcrText -ImagePath $img
+    if ([string]::IsNullOrEmpty($text)) { return $false }
+    return [bool]($text -match 'TDLs that have errors' -or $text -match 'Press any key to continue')
+}
+
 function Test-TallyPeriodFromScreenshot {
     param([System.Diagnostics.Process]$Process, [string]$From, [string]$To)
+    Focus-TallyWindow -Process $Process
     $img = Save-TallyScreenshot -Process $Process
     $text = Get-OcrText -ImagePath $img
     $line = Get-NormalizedOcrLine -Text $text -Label 'CURRENT PERIOD'

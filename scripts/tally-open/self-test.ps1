@@ -65,10 +65,14 @@ try {
     $single = Select-CompanyFolder -Folders @($folders[1])
     Assert-Equal $single.Number '010007' 'select sole company folder'
     Assert-Throws { Select-CompanyFolder -Folders @() } 'refuse empty folder set'
+    Assert-Throws { Select-CompanyFolder -Folders $null } 'refuse null folder set'
 
     $inUse = $true
     try { Assert-TallyNotRunning -Processes @() } catch { $inUse = $false }
     Assert-True $inUse 'allow when no Tally is running'
+    $inUse = $true
+    try { Assert-TallyNotRunning -Processes $null } catch { $inUse = $false }
+    Assert-True $inUse 'allow when the process list is null (no matches)'
     Assert-Throws { Assert-TallyNotRunning -Processes @([pscustomobject]@{ Id = 123 }) } 'refuse when Tally is running'
 
     # --- tally.ini backup / restore on a fake file -------------------------
@@ -104,6 +108,10 @@ try {
     $spaced = @(New-TallyLaunchArguments -CompanyNumber '7' -TdlPath 'C:\my tmp\period-set.tdl' -From '20250401' -To '20260331' -PreAction)
     Assert-Equal $spaced[2] '/TDL:"C:\my tmp\period-set.tdl"' 'launch quotes spaced tdl path'
     Assert-Equal $spaced[5] '/PREACTION:CALL:TallyOpenSetPeriod' 'launch preaction'
+    $withPath = @(New-TallyLaunchArguments -CompanyNumber '010007' -TdlPath 'C:\tmp\period-set.tdl' -From '20250401' -To '20260331' -DataPath 'F:\CEE YESS AND CO\TALLY DATA\SJ INFRA\FY 25-26')
+    Assert-Equal $withPath.Count 6 'launch arg count with data path'
+    Assert-Equal $withPath[2] '/path:"F:\CEE YESS AND CO\TALLY DATA\SJ INFRA\FY 25-26"' 'launch quotes data path'
+    Assert-Equal $withPath[3] '/TDL:C:\tmp\period-set.tdl' 'launch tdl follows data path'
     Assert-Throws { New-TallyLaunchArguments -CompanyNumber '' -TdlPath 'x' -From '20250401' -To '20260331' } 'refuse missing company number'
     Assert-Throws { New-TallyLaunchArguments -CompanyNumber '1' -TdlPath '' -From '20250401' -To '20260331' } 'refuse missing tdl path'
 } finally {
